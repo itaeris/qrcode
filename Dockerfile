@@ -54,7 +54,7 @@ RUN apk add --no-cache \
         oniguruma-dev \
         linux-headers \
         mariadb-connector-c-dev \
-    && docker-php-ext-install -j"$(nproc)" pdo_mysql bcmath intl opcache zip \
+    && docker-php-ext-install -j"$(nproc)" pdo_mysql bcmath intl mbstring opcache zip \
     && apk del .build-deps \
     && rm -rf /var/cache/apk/*
 

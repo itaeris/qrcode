@@ -36,7 +36,7 @@ class GeneratorController extends Controller
                     'code' => $link->code,
                     'title' => $link->title,
                     'type' => $link->type,
-                    'type_label' => Catalog::find($link->type)['label'] ?? $link->type,
+                    'type_label' => $this->typeLabel($link),
                     'scans' => $link->scans,
                     'url' => route('qr.show', $link->code),
                     'created_at' => $link->created_at?->toIso8601String(),
@@ -96,11 +96,25 @@ class GeneratorController extends Controller
         $lastPage = max(1, (int) ceil($total / $perPage));
         $page = min($lastPage, max(1, (int) $request->input('page', 1)));
 
-        $byDay = (clone $inRange)
-            ->toBase()
-            ->selectRaw('date(created_at) as day, count(*) as aggregate')
-            ->groupByRaw('date(created_at)')
-            ->pluck('aggregate', 'day');
+        $byDay = [];
+        $placeCounts = [];
+        $deviceCounts = [];
+
+        (clone $inRange)->chunkById(500, function ($batch) use (&$byDay, &$placeCounts, &$deviceCounts): void {
+            foreach ($batch as $scan) {
+                $day = $scan->created_at?->toDateString();
+
+                if (is_string($day) && $day !== '') {
+                    $byDay[$day] = ($byDay[$day] ?? 0) + 1;
+                }
+
+                $place = $this->placeName($scan->city, $scan->region, $scan->country);
+                $placeCounts[$place] = ($placeCounts[$place] ?? 0) + 1;
+
+                $device = $this->plain($scan->device) ?: 'Unknown';
+                $deviceCounts[$device] = ($deviceCounts[$device] ?? 0) + 1;
+            }
+        });
 
         $days = [];
         $cursor = $from->copy()->startOfDay();
@@ -110,36 +124,14 @@ class GeneratorController extends Controller
             $key = $cursor->toDateString();
             $days[] = [
                 'date' => $key,
-                'label' => $cursor->locale('en')->isoFormat('D MMM'),
+                'label' => $cursor->format('j M'),
                 'count' => (int) ($byDay[$key] ?? 0),
             ];
             $cursor->addDay();
         }
 
-        $places = [];
-
-        foreach ((clone $inRange)->toBase()->selectRaw('city, region, country, count(*) as aggregate')->groupBy('city', 'region', 'country')->get() as $row) {
-            $name = $this->placeName($row->city, $row->region, $row->country);
-            $places[$name] = ($places[$name] ?? 0) + (int) $row->aggregate;
-        }
-
-        arsort($places);
-        $places = collect($places)->map(fn (int $count, string $name): array => [
-            'name' => $name,
-            'count' => $count,
-        ])->values()->all();
-
-        $devices = (clone $inRange)
-            ->toBase()
-            ->selectRaw("case when device is null or device = '' then 'Unknown' else device end as name, count(*) as aggregate")
-            ->groupByRaw("case when device is null or device = '' then 'Unknown' else device end")
-            ->orderByDesc('aggregate')
-            ->get()
-            ->map(fn (object $row): array => [
-                'name' => (string) $row->name,
-                'count' => (int) $row->aggregate,
-            ])
-            ->all();
+        $places = $this->ranked($placeCounts);
+        $devices = $this->ranked($deviceCounts);
 
         $scans = (clone $inRange)
             ->orderByDesc('created_at')
@@ -151,7 +143,7 @@ class GeneratorController extends Controller
             'qr' => [
                 'code' => $link->code,
                 'title' => $link->title,
-                'type_label' => Catalog::find($link->type)['label'] ?? $link->type,
+                'type_label' => $this->typeLabel($link),
                 'scans' => $link->scans,
                 'edit_url' => route('qr.edit', $link->code),
                 'can_edit' => $link->accessFor($userId) !== 'view',
@@ -172,7 +164,7 @@ class GeneratorController extends Controller
             ],
             'scans' => $scans->map(fn (QrScan $scan): array => [
                 'at' => $scan->created_at?->toIso8601String(),
-                'device' => $scan->device ?: Visitor::device($scan->user_agent),
+                'device' => $this->plain($scan->device) ?: Visitor::device($this->plain($scan->user_agent)),
                 'location' => $this->location($scan),
             ])->values()->all(),
         ]);
@@ -210,6 +202,13 @@ class GeneratorController extends Controller
         }
     }
 
+    private function typeLabel(QrLink $link): string
+    {
+        $type = Catalog::find((string) $link->type);
+
+        return is_array($type) ? (string) ($type['label'] ?? $link->type) : (string) $link->type;
+    }
+
     private function location(QrScan $scan): string
     {
         return $this->placeName($scan->city, $scan->region, $scan->country);
@@ -217,8 +216,43 @@ class GeneratorController extends Controller
 
     private function placeName(?string $city, ?string $region, ?string $country): string
     {
-        $parts = array_values(array_filter([$city, $region, $country]));
+        $parts = array_values(array_filter([
+            $this->plain($city),
+            $this->plain($region),
+            $this->plain($country),
+        ]));
 
         return $parts === [] ? 'Unknown' : implode(', ', $parts);
+    }
+
+    /**
+     * @param  array<string, int>  $counts
+     * @return array<int, array{name: string, count: int}>
+     */
+    private function ranked(array $counts): array
+    {
+        $rows = [];
+
+        foreach ($counts as $name => $count) {
+            $rows[] = [
+                'name' => (string) $name,
+                'count' => $count,
+            ];
+        }
+
+        usort($rows, function (array $left, array $right): int {
+            return $right['count'] <=> $left['count'] ?: strcmp($left['name'], $right['name']);
+        });
+
+        return $rows;
+    }
+
+    private function plain(?string $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return $value;
+        }
+
+        return mb_check_encoding($value, 'UTF-8') ? $value : mb_scrub($value, 'UTF-8');
     }
 }
