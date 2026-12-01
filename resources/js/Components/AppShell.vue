@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const page = usePage();
 const user = computed(() => page.props.auth?.user ?? null);
+const wide = computed(() => page.url.startsWith('/manage/'));
 const profileOpen = ref(false);
 const profileMenu = ref(null);
 
@@ -52,7 +53,7 @@ function active(path) {
 <template>
     <div class="min-h-screen">
         <header class="sticky top-0 z-20 border-b border-[#eceef3] bg-[#f4f5f8]/90 backdrop-blur">
-            <div class="mx-auto flex min-h-16 max-w-[1200px] items-center justify-between gap-3 px-4 py-2 sm:px-6">
+            <div class="mx-auto flex min-h-16 items-center justify-between gap-3 px-4 py-2 sm:px-6" :class="wide ? 'max-w-none' : 'max-w-[1200px]'">
                 <Link href="/" class="flex items-center gap-2.5">
                     <span class="grid h-9 w-9 grid-cols-2 gap-0.5 rounded-xl bg-[#f8e8ea] p-1.5 text-[#7a2030]">
                         <span class="rounded-[3px] bg-current" />
@@ -118,7 +119,7 @@ function active(path) {
                 </nav>
             </div>
         </header>
-        <main class="mx-auto max-w-[1200px] px-4 py-6 sm:px-6 sm:py-8">
+        <main class="mx-auto px-4 sm:px-6" :class="wide ? 'max-w-none py-4' : 'max-w-[1200px] py-6 sm:py-8'">
             <slot />
         </main>
         <button

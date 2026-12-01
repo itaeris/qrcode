@@ -90,14 +90,17 @@ class GeneratorController extends Controller
         $link = QrLink::query()->visibleTo($userId)->where('code', $code)->firstOrFail();
         [$from, $until] = $this->range($request);
 
-        $scans = $link->scansLog()
-            ->whereBetween('created_at', [$from, $until])
-            ->orderByDesc('created_at')
-            ->limit(500)
-            ->get();
+        $inRange = $link->scansLog()->whereBetween('created_at', [$from, $until]);
+        $total = (clone $inRange)->count();
+        $perPage = 8;
+        $lastPage = max(1, (int) ceil($total / $perPage));
+        $page = min($lastPage, max(1, (int) $request->input('page', 1)));
 
-        $byDay = $scans->groupBy(fn (QrScan $scan): string => $scan->created_at->toDateString())
-            ->map(fn ($group): int => $group->count());
+        $byDay = (clone $inRange)
+            ->toBase()
+            ->selectRaw('date(created_at) as day, count(*) as aggregate')
+            ->groupByRaw('date(created_at)')
+            ->pluck('aggregate', 'day');
 
         $days = [];
         $cursor = $from->copy()->startOfDay();
@@ -107,21 +110,42 @@ class GeneratorController extends Controller
             $key = $cursor->toDateString();
             $days[] = [
                 'date' => $key,
-                'label' => $cursor->locale('en')->translatedFormat('d MMM'),
+                'label' => $cursor->locale('en')->isoFormat('D MMM'),
                 'count' => (int) ($byDay[$key] ?? 0),
             ];
             $cursor->addDay();
         }
 
-        $places = $scans
-            ->groupBy(fn (QrScan $scan): string => $this->location($scan))
-            ->map(fn ($group, string $name): array => [
-                'name' => $name,
-                'count' => $group->count(),
+        $places = [];
+
+        foreach ((clone $inRange)->toBase()->selectRaw('city, region, country, count(*) as aggregate')->groupBy('city', 'region', 'country')->get() as $row) {
+            $name = $this->placeName($row->city, $row->region, $row->country);
+            $places[$name] = ($places[$name] ?? 0) + (int) $row->aggregate;
+        }
+
+        arsort($places);
+        $places = collect($places)->map(fn (int $count, string $name): array => [
+            'name' => $name,
+            'count' => $count,
+        ])->values()->all();
+
+        $devices = (clone $inRange)
+            ->toBase()
+            ->selectRaw("case when device is null or device = '' then 'Unknown' else device end as name, count(*) as aggregate")
+            ->groupByRaw("case when device is null or device = '' then 'Unknown' else device end")
+            ->orderByDesc('aggregate')
+            ->get()
+            ->map(fn (object $row): array => [
+                'name' => (string) $row->name,
+                'count' => (int) $row->aggregate,
             ])
-            ->sortByDesc('count')
-            ->values()
             ->all();
+
+        $scans = (clone $inRange)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->forPage($page, $perPage)
+            ->get();
 
         return Inertia::render('Manage', [
             'qr' => [
@@ -136,9 +160,16 @@ class GeneratorController extends Controller
                 'from' => $from->toDateString(),
                 'to' => $until->toDateString(),
             ],
-            'total' => $scans->count(),
+            'total' => $total,
             'days' => $days,
             'places' => $places,
+            'devices' => $devices,
+            'pagination' => [
+                'current' => $page,
+                'last' => $lastPage,
+                'per_page' => $perPage,
+                'total' => $total,
+            ],
             'scans' => $scans->map(fn (QrScan $scan): array => [
                 'at' => $scan->created_at?->toIso8601String(),
                 'device' => $scan->device ?: Visitor::device($scan->user_agent),
@@ -181,7 +212,12 @@ class GeneratorController extends Controller
 
     private function location(QrScan $scan): string
     {
-        $parts = array_values(array_filter([$scan->city, $scan->region, $scan->country]));
+        return $this->placeName($scan->city, $scan->region, $scan->country);
+    }
+
+    private function placeName(?string $city, ?string $region, ?string $country): string
+    {
+        $parts = array_values(array_filter([$city, $region, $country]));
 
         return $parts === [] ? 'Unknown' : implode(', ', $parts);
     }
