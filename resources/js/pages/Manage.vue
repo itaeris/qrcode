@@ -191,7 +191,7 @@ function formatTime(value) {
                     <section class="rounded-3xl border border-[#e6e7ee] bg-white p-4">
                         <h2 class="text-base font-semibold">Locations</h2>
                         <p v-if="places.length === 0" class="mt-3 text-sm text-[#6d6a7a]">No scans in this date range.</p>
-                        <ul v-else class="mt-3 grid max-h-36 gap-3 overflow-y-auto">
+                        <ul v-else class="soft-scroll mt-3 grid max-h-36 gap-3 overflow-y-auto pr-1">
                             <li v-for="place in places" :key="place.name">
                                 <div class="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
                                     <span class="min-w-0 truncate font-medium">{{ place.name }}</span>
@@ -206,7 +206,7 @@ function formatTime(value) {
                     <section class="rounded-3xl border border-[#e6e7ee] bg-white p-4">
                         <h2 class="text-base font-semibold">Devices</h2>
                         <p v-if="devices.length === 0" class="mt-3 text-sm text-[#6d6a7a]">No scans in this date range.</p>
-                        <ul v-else class="mt-3 grid max-h-36 gap-3 overflow-y-auto">
+                        <ul v-else class="soft-scroll mt-3 grid max-h-36 gap-3 overflow-y-auto pr-1">
                             <li v-for="device in props.devices" :key="device.name">
                                 <div class="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
                                     <span class="min-w-0 truncate font-medium">{{ device.name }}</span>
@@ -224,7 +224,7 @@ function formatTime(value) {
                             <p v-if="scanWindow" class="text-xs text-[#8a8794] tabular-nums">{{ scanWindow }}</p>
                         </div>
                         <p v-if="scans.length === 0" class="mt-3 text-sm text-[#6d6a7a]">No scans in this date range.</p>
-                        <ul v-else class="mt-2 min-h-0 flex-1 divide-y divide-[#f0f1f5] overflow-y-auto">
+                        <ul v-else class="soft-scroll mt-2 min-h-0 flex-1 divide-y divide-[#f0f1f5] overflow-y-auto pr-1">
                             <li v-for="(scan, index) in scans" :key="`${scan.at}-${index}`" class="grid gap-0.5 py-2.5 text-sm">
                                 <span class="font-medium">{{ scan.device }}</span>
                                 <span class="text-[#6d6a7a]">{{ scan.location }}</span>
